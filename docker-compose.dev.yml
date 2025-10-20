@@ -1,0 +1,124 @@
+services:
+  # Infrastructure Services
+  kafka:
+    image: confluentinc/cp-kafka:latest
+    ports:
+      - "9092:9092"
+      - "9093:9093"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9093
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9094
+      KAFKA_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://0.0.0.0:9093,CONTROLLER://kafka:9094
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+    depends_on:
+      - zookeeper
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:latest
+    ports:
+      - "2181:2181"
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+
+  # Kafka Topic Initializer
+  kafka-init:
+    image: confluentinc/cp-kafka:latest
+    depends_on:
+      kafka:
+        condition: service_started
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    command: >
+      bash -c "
+      echo 'Waiting for Kafka to be ready...';
+      until kafka-broker-api-versions --bootstrap-server kafka:9092; do
+        echo 'Kafka is not ready yet, waiting...';
+        sleep 2;
+      done;
+      echo 'Kafka is ready, creating topics...';
+      kafka-topics --create --topic user-events --bootstrap-server kafka:9092 --partitions 3 --replication-factor 1 --if-not-exists;
+      kafka-topics --create --topic chat-events --bootstrap-server kafka:9092 --partitions 3 --replication-factor 1 --if-not-exists;
+      kafka-topics --create --topic transaction-events --bootstrap-server kafka:9092 --partitions 3 --replication-factor 1 --if-not-exists;
+      echo 'Kafka topics created successfully';
+      "
+
+  # Application Services (Development Mode)
+  auth-service:
+    build:
+      context: ./services/auth
+      dockerfile: Dockerfile.dev
+    ports:
+      - "3005:3005"
+    environment:
+      - PORT=3005
+      - JWT_SECRET=your-secret-key
+      - KAFKA_BROKER=kafka:9092
+    depends_on:
+      kafka:
+        condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./services/auth:/app
+      - /app/tmp
+
+  chat-service:
+    build:
+      context: ./services/chat
+      dockerfile: Dockerfile.dev
+    ports:
+      - "3002:3002"
+    environment:
+      - PORT=3002
+      - JWT_SECRET=your-secret-key
+      - KAFKA_BROKER=kafka:9092
+      - NODE_ENV=development
+    depends_on:
+      kafka:
+        condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./services/chat:/app
+      - /app/node_modules
+
+  transaction-service:
+    build:
+      context: ./services/transactions
+      dockerfile: Dockerfile
+    ports:
+      - "3004:3003"
+    environment:
+      - PORT=3003
+      - JWT_SECRET=your-secret-key
+      - KAFKA_BROKER=kafka:9092
+    depends_on:
+      - kafka
+
+  # API Gateway (Development Mode)
+  api-gateway:
+    build:
+      context: ./infrastructure/api-gateway
+      dockerfile: Dockerfile.dev
+    ports:
+      - "3000:3000"
+    environment:
+      - AUTH_SERVICE_URL=http://auth-service:3005
+      - CHAT_SERVICE_URL=http://chat-service:3002
+      - TRANSACTION_SERVICE_URL=http://transaction-service:3003
+      - NODE_ENV=development
+    depends_on:
+      - auth-service
+      - chat-service
+      - transaction-service
+    volumes:
+      - ./infrastructure/api-gateway:/app

@@ -1,0 +1,34 @@
+{
+  "name": "microservices-dev",
+  "version": "1.0.0",
+  "description": "Development setup for microservices with Go and Node.js",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently \"pnpm run dev:auth\" \"pnpm run dev:chat\" \"pnpm run dev:transaction\" \"pnpm run dev:gateway\"",
+    "dev:auth": "cd services/auth && go run main.go",
+    "dev:chat": "cd services/chat && pnpm run dev",
+    "dev:transaction": "cd services/transactions && go run main.go",
+    "dev:gateway": "cd infrastructure/api-gateway && go run main.go",
+    "install:all": "pnpm run install:chat",
+    "install:chat": "cd services/chat && pnpm install",
+    "build:all": "pnpm run build:auth && pnpm run build:transaction && pnpm run build:gateway",
+    "build:auth": "cd services/auth && go build -o bin/auth-service main.go",
+    "build:transaction": "cd services/transactions && go build -o bin/transaction-service main.go",
+    "build:gateway": "cd infrastructure/api-gateway && go build -o bin/api-gateway main.go",
+    "test:all": "pnpm run test:auth && pnpm run test:transaction && pnpm run test:gateway",
+    "test:auth": "cd services/auth && go test ./...",
+    "test:transaction": "cd services/transactions && go test ./...",
+    "test:gateway": "cd infrastructure/api-gateway && go test ./...",
+    "clean": "rm -rf services/*/node_modules infrastructure/*/node_modules node_modules services/*/bin infrastructure/*/bin",
+    "lint": "pnpm run lint:go",
+    "lint:go": "golangci-lint run services/auth/... services/transactions/... infrastructure/api-gateway/...",
+    "type-check": "pnpm run type-check:go",
+    "type-check:go": "go vet services/auth/... services/transactions/... infrastructure/api-gateway/..."
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "dependencies": {
+    "morgan": "^1.10.1"
+  }
+}
